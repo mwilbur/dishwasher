@@ -54,6 +54,8 @@ fn PopulateShape(comptime T: type, comptime shape: anytype) type {
                     if (struct_info.is_tuple) {
                         if (struct_info.fields.len == 2 and shape[0] == .attribute) {
                             allocator.free(val);
+                        } else if (struct_info.fields.len == 3 and shape[0] == .attribute) {
+                            // no free
                         } else if (struct_info.fields.len == 2 and shape[0] == .attribute_exists) {
                             // no free
                         } else if (struct_info.fields.len == 2 and shape[0] == .maybe) {
@@ -188,6 +190,29 @@ fn PopulateShape(comptime T: type, comptime shape: anytype) type {
                                     };
                                 }
                             } else return ContentError.MissingAttribute;
+                        } else if (struct_info.fields.len == 3 and shape[0] == .attribute) {
+                            const st = @TypeOf(shape[2]);
+                            const sti = @typeInfo(st);
+                            switch (sti) {
+                                .@"struct" => |si| {
+                                    const f = @field(st, si.decls[0].name);
+                                    switch (@typeInfo(@TypeOf(f))) {
+                                        .@"fn" => |fi| {
+                                            if (T != fi.return_type.?) {
+                                                @compileError(cannot_be_applied ++ ", must be a string type");
+                                            }
+                                            val.* = for (attributes) |attribute| {
+                                                if (std.mem.eql(u8, attribute.name, shape[1])) {
+                                                    const value = attribute.value orelse return ContentError.MissingAttributeValue;
+                                                    break @call(.auto, f, .{value});
+                                                }
+                                            } else return ContentError.MissingAttribute;
+                                        },
+                                        else => unreachable,
+                                    }
+                                },
+                                else => unreachable,
+                            }
                         } else if (struct_info.fields.len == 2 and shape[0] == .attribute_exists) {
                             if (T != bool) {
                                 @compileError(cannot_be_applied ++ ", must be a boolean type");
